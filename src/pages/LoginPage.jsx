@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import api from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+
+const STRONG_PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 export default function LoginPage() {
   const { user, login, register } = useAuth();
@@ -11,8 +14,26 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [captchaId, setCaptchaId] = useState('');
+  const [captchaImage, setCaptchaImage] = useState('');
+  const [captchaCode, setCaptchaCode] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const loadCaptcha = useCallback(async () => {
+    setCaptchaLoading(true);
+    try {
+      const res = await api.get('/captcha');
+      setCaptchaId(res.data.data.captcha_id);
+      setCaptchaImage(res.data.data.image);
+      setCaptchaCode('');
+    } catch {
+      setError('Unable to load verification code. Please refresh.');
+    } finally {
+      setCaptchaLoading(false);
+    }
+  }, []);
 
   if (user) {
     return <Navigate to="/projects" replace />;
@@ -21,6 +42,20 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (mode === 'register') {
+      if (!STRONG_PASSWORD_REGEX.test(password)) {
+        setError(
+          'Password must be at least 8 characters and include uppercase, lowercase, a number, and a special character.'
+        );
+        return;
+      }
+      if (password !== passwordConfirmation) {
+        setError('Passwords do not match.');
+        return;
+      }
+    }
+
     setSubmitting(true);
 
     try {
@@ -32,6 +67,8 @@ export default function LoginPage() {
           email,
           password,
           password_confirmation: passwordConfirmation,
+          captcha_id: captchaId,
+          captcha_code: captchaCode,
         });
       }
       navigate('/projects');
@@ -43,13 +80,16 @@ export default function LoginPage() {
       } else {
         setError(err.response?.data?.message || 'Authentication failed.');
       }
+      if (mode === 'register') {
+        loadCaptcha();
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-8">
       <div className="w-full max-w-md">
         <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-xs">
           <div className="mb-5">
@@ -81,6 +121,7 @@ export default function LoginPage() {
               onClick={() => {
                 setMode('register');
                 setError('');
+                loadCaptcha();
               }}
               className={`pb-2.5 px-4 font-medium border-b-2 cursor-pointer ${
                 mode === 'register'
@@ -135,22 +176,66 @@ export default function LoginPage() {
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900"
                 placeholder="••••••••"
               />
+              {mode === 'register' && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Minimum 8 characters with uppercase, lowercase, a number, and a symbol.
+                </p>
+              )}
             </div>
 
             {mode === 'register' && (
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Confirm Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={passwordConfirmation}
-                  onChange={(e) => setPasswordConfirmation(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  placeholder="••••••••"
-                />
-              </div>
+              <>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Confirm Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordConfirmation}
+                    onChange={(e) => setPasswordConfirmation(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    placeholder="••••••••"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    Security Verification
+                  </label>
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="border border-slate-200 rounded-md bg-slate-50 h-[52px] w-[180px] flex items-center justify-center overflow-hidden">
+                      {captchaImage ? (
+                        <img
+                          src={captchaImage}
+                          alt="Captcha verification code"
+                          className="h-[52px] w-[180px] select-none"
+                        />
+                      ) : (
+                        <span className="text-xs text-slate-400">Loading...</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={loadCaptcha}
+                      disabled={captchaLoading}
+                      className="px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      {captchaLoading ? 'Refreshing...' : 'Refresh'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    autoComplete="off"
+                    value={captchaCode}
+                    onChange={(e) => setCaptchaCode(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-slate-900 tracking-wider"
+                    placeholder="Enter the 6-character code"
+                  />
+                </div>
+              </>
             )}
 
             <button
